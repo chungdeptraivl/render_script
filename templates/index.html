@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AI Audio Script Generator</title>
+    <link
+      rel="stylesheet"
+      href="{{ url_for('static', filename='style.css') }}"
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css"
+    />
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <h1>AI Script Architect</h1>
+        <p class="subtitle">
+          Turn your ideas into 8-minute cinematic narratives with scene prompts.
+        </p>
+      </header>
+
+      <main>
+        <section class="glass-card">
+          <form id="generateForm">
+            <div class="input-group">
+              <label for="title">Project Title</label>
+              <input
+                type="text"
+                id="title"
+                name="title"
+                placeholder="e.g., The Future of Quantum Computing"
+                required
+              />
+            </div>
+
+            <div class="input-group">
+              <label for="content">Context / Core Content</label>
+              <textarea
+                id="content"
+                name="content"
+                placeholder="Paste your raw content, notes, or article text here..."
+                required
+              ></textarea>
+            </div>
+
+            <button type="submit" class="btn-primary" id="submitBtn">
+              <i class="fa-solid fa-wand-magic-sparkles"></i> Generate Script &
+              Prompts
+            </button>
+          </form>
+        </section>
+
+        <div class="loading-spinner" id="loading">
+          <div class="spinner"></div>
+          <p>Analyzing content and crafting scenes...</p>
+          <p style="font-size: 0.9em; opacity: 0.7; margin-top: 0.5rem">
+            This may take about a minute (generating ~1200 words)
+          </p>
+        </div>
+
+        <section class="results-area" id="results">
+          <div class="glass-card">
+            <div
+              style="
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                margin-bottom: 1.5rem;
+              "
+            >
+              <h2 style="color: var(--accent); margin: 0">Generated Script</h2>
+              <button
+                id="copyScriptBtn"
+                class="btn-primary"
+                style="width: auto; padding: 0.5rem 1.5rem; font-size: 0.9rem"
+              >
+                <i class="fa-regular fa-copy"></i> Copy Full Script
+              </button>
+            </div>
+
+            <div
+              id="full-script"
+              style="
+                margin-bottom: 2rem;
+                white-space: pre-wrap;
+                color: var(--text-muted);
+                display: none;
+              "
+            ></div>
+
+            <h3
+              style="
+                margin-bottom: 1.5rem;
+                border-top: 1px solid var(--glass-border);
+                padding-top: 2rem;
+              "
+            >
+              Scene Breakdown
+              <span
+                id="scene-count"
+                style="
+                  font-size: 0.8em;
+                  background: var(--secondary);
+                  padding: 0.2rem 0.6rem;
+                  border-radius: 1rem;
+                  margin-left: 0.5rem;
+                  vertical-align: middle;
+                "
+              ></span>
+            </h3>
+            <div id="scenes-container">
+              <!-- Scenes will be injected here -->
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script>
+      let currentScenes = [];
+
+      document
+        .getElementById("copyScriptBtn")
+        .addEventListener("click", async () => {
+          if (!currentScenes.length) return;
+
+          const fullText = currentScenes.map((s) => s.text).join("\n\n");
+
+          try {
+            await navigator.clipboard.writeText(fullText);
+            const btn = document.getElementById("copyScriptBtn");
+            const originalContent = btn.innerHTML;
+
+            btn.innerHTML = '<i class="fa-solid fa-check"></i> Copied!';
+            btn.style.background = "var(--secondary)";
+
+            setTimeout(() => {
+              btn.innerHTML = originalContent;
+              btn.style.background = "";
+            }, 2000);
+          } catch (err) {
+            console.error("Failed to copy text: ", err);
+            alert("Failed to copy text to clipboard");
+          }
+        });
+
+      document
+        .getElementById("generateForm")
+        .addEventListener("submit", async (e) => {
+          e.preventDefault();
+
+          const title = document.getElementById("title").value;
+          const content = document.getElementById("content").value;
+          const submitBtn = document.getElementById("submitBtn");
+          const loading = document.getElementById("loading");
+          const results = document.getElementById("results");
+          const scenesContainer = document.getElementById("scenes-container");
+          const fullScript = document.getElementById("full-script");
+
+          // Reset UI
+          results.classList.remove("active");
+          scenesContainer.innerHTML = "";
+          submitBtn.disabled = true;
+          submitBtn.innerHTML =
+            '<i class="fa-solid fa-spinner fa-spin"></i> Processing...';
+          loading.classList.add("active");
+          currentScenes = []; // Reset scenes
+
+          try {
+            const response = await fetch("/generate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ title, content }),
+            });
+
+            const data = await response.json();
+
+            if (data.error) {
+              throw new Error(data.error);
+            }
+
+            currentScenes = data.scenes || [];
+
+            // Populate Full Script Summary
+            // fullScript.innerHTML = marked.parse(data.summary_text); // Keeping summary if needed, but specific request was for copy full script.
+            // Using summary_text mostly for UI but not for the Copy Full Script button which should use the scenes.
+            if (data.summary_text) {
+              fullScript.innerHTML = marked.parse(data.summary_text);
+              fullScript.style.display = "block";
+            } else {
+              fullScript.style.display = "none";
+            }
+
+            // Populate Scenes
+            document.getElementById("scene-count").textContent =
+              `${data.scenes.length} Scenes`;
+
+            data.scenes.forEach((scene, index) => {
+              const sceneEl = document.createElement("div");
+              sceneEl.className = "scene-card";
+
+              sceneEl.innerHTML = `
+                        <div class="scene-text">
+                            <strong style="color: var(--text); display:block; margin-bottom: 0.5rem;">Scene ${index + 1}</strong>
+                            ${marked.parse(scene.text)}
+                        </div>
+                        <div class="scene-prompt">
+                            <div class="prompt-label"><i class="fa-solid fa-image"></i> Visual Prompt</div>
+                            <div class="prompt-content">${scene.prompt}</div>
+                        </div>
+                    `;
+              scenesContainer.appendChild(sceneEl);
+            });
+
+            loading.classList.remove("active");
+            results.classList.add("active");
+
+            // Scroll to results
+            results.scrollIntoView({ behavior: "smooth", block: "start" });
+          } catch (err) {
+            console.error(err);
+            alert("An error occurred: " + err.message);
+            loading.classList.remove("active");
+          } finally {
+            submitBtn.disabled = false;
+            submitBtn.innerHTML =
+              '<i class="fa-solid fa-wand-magic-sparkles"></i> Generate Script & Prompts';
+          }
+        });
+    </script>
+  </body>
+</html>
